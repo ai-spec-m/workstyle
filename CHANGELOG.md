@@ -2,6 +2,28 @@
 
 What changed in each `workstyle` version, and why.
 
+## 0.17.0 (2026-12-29)
+
+### Added
+- **Weakened tests are caught by the gates.** Newly skipped tests, `.only`, and edits to
+  the tests written before a fix or refactor block the builder. A deleted test file asks
+  for a human. *Why:* only the validator looked for this, and an agent can miss it.
+  Loosened assertions are still the validator's job.
+- **Irreversible changes ask for a human.** A dropped table or column, `TRUNCATE`, or a
+  delete without a filter stops the run before it pushes. A migration's own rollback part
+  doesn't count. *Why:* only a one-way architecture decision did, so a destructive
+  migration that followed precedent went through. It matches text, so it can miss one or
+  stop for a harmless one.
+- **Must pass tests are proven able to fail.** The test-verifier briefly breaks the code
+  and checks that the test notices. *Why:* feature tests are written after the code, so
+  one that checks nothing would pass.
+- **"Check these first" in the PR.** Changes to auth, money, migrations and similar are
+  listed at the top. *Why:* the reviewer should look there before anything else.
+
+### Fixed
+- **Scripts broke in WSL or Linux when cloned on Windows**, because Git gave them Windows
+  line endings. `.gitattributes` now keeps `.sh` files on LF.
+
 ## 0.16.0 (2026-12-29)
 
 ### Added

@@ -1,0 +1,2 @@
+# Bash fails on CRLF, so scripts keep LF even when cloned on Windows.
+*.sh text eol=lf

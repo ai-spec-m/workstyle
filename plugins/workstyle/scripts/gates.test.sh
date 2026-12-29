@@ -221,6 +221,54 @@ expect "a running background shell doesn't skip" 2 "$(hook "${running/subagent/s
 g --arm >/dev/null
 expect "SubagentStop gates even while a sibling runs" 2 "$(hook "${running/\"Stop\"/\"SubagentStop\"}")"
 
+mkrepo weak 'test: true'; mkdir -p tests src
+printf 'it("a", f)\nit("b", f)\n' > tests/a.test.js; seq 1 30 > tests/helper.js; printf 'it.skip("old", f)\n' > tests/old.test.js
+git add .; git commit -qm t; sed -i "s/^base_sha: .*/base_sha: $(git rev-parse HEAD)/" "$S"; start
+expect "untouched tests pass, an old skip included" 0 "$(hook)"
+sed -i 's/it("a"/it.skip("a"/' tests/a.test.js
+expect "a newly skipped test blocks" 2 "$(hook)"
+grep -q 'tests/a.test.js:1' "$T/out" && ok "the skipped test is named" || bad "the skipped test is named"
+git checkout -q tests; sed -i 's/it("b"/it.only("b"/' tests/a.test.js
+expect ".only blocks" 1 "$(g --run)"
+git checkout -q tests; printf 'import pytest\n@pytest.mark.skip\ndef test_x(): pass\n' > tests/test_x.py
+expect "a skip in a new test file blocks" 1 "$(g --run)"
+rm tests/test_x.py; echo 'list.skip(1); it.skipped = 1' > src/a.js; printf '  it.skip("old", f)\n' > tests/old.test.js
+expect "product code and a reindented old skip don't block" 0 "$(g --run)"
+mv tests/a.test.js tests/b.test.js
+g --run >/dev/null; grep -q '^needs_human:' "$S" && bad "a moved test isn't a deletion" || ok "a moved test isn't a deletion"
+rm tests/b.test.js
+expect "a deleted test doesn't block a builder" 0 "$(g --run)"
+grep -q '^needs_human: tests-deleted tests/a.test.js$' "$S" && ok "a deleted test asks for a human" || bad "a deleted test asks for a human"
+expect "a deleted test refuses --end done" 1 "$(g --end done)"
+git checkout -q tests; g --run >/dev/null
+grep -q '^needs_human:' "$S" && bad "restoring the test clears needs_human" || ok "restoring the test clears needs_human"
+
+mkrepo first 'test: true'; mkdir tests; echo 'it("bug", f)' > tests/bug.test.js; git add tests; git commit -qm t
+echo "tests_sha: $(git rev-parse HEAD)" >> "$S"; start
+expect "unchanged tests-first tests pass" 0 "$(hook)"
+echo 'it("bug", ok)' > tests/bug.test.js; sed -i '/^tests_sha/d' "$S"
+expect "editing a tests-first test blocks, even with status.md edited" 2 "$(hook)"
+
+mkrepo destroy 'test: true'; start; mkdir -p migrations docs tests
+printf 'def upgrade():\n    op.create_table("a")\n\ndef downgrade():\n    op.drop_table("a")\n' > migrations/1.py
+printf -- '-- migrate:up\nCREATE TABLE a(i int);\n-- migrate:down\nDROP TABLE a;\n' > migrations/2.sql
+echo 'DROP TABLE a;' > migrations/3.down.sql; echo 'Never run DROP TABLE a;' > docs/x.md; echo 'db.run("DROP TABLE a;")' > tests/c.test.js
+printf 'const q = "DELETE FROM a WHERE id = 1";\n// DROP TABLE a;\n<p className="truncate text-sm" />\nexport const dropTable = 1;\n' > q.js
+g --run >/dev/null; grep '^needs_human:' "$S" && bad "rollbacks, docs, tests and safe queries don't ask" || ok "rollbacks, docs, tests and safe queries don't ask"
+for x in 'ALTER TABLE a DROP COLUMN b;' 'drop table a;' 'TRUNCATE TABLE a;' 'DELETE FROM a;' 'DELETE FROM "a";'; do
+  echo "$x" > migrations/4.sql; g --run >/dev/null
+  grep -q '^needs_human: irreversible migrations/4.sql:1$' "$S" && ok "asks for a human: $x" || bad "asks for a human: $x"
+done
+rm migrations/4.sql
+for x in 'await prisma.user.deleteMany({})' 'await prisma.user.deleteMany()' 'migrations.RemoveField(' 'remove_column :users, :age' 'db.query("DELETE FROM users")'; do
+  echo "$x" > job.js; g --run >/dev/null
+  grep -q '^needs_human: irreversible job.js:1$' "$S" && ok "asks for a human: $x" || bad "asks for a human: $x"
+done
+sed -i 's/^needs_human: .*/needs_human: product question/' "$S"; g --run >/dev/null
+grep -q '^needs_human: product question$' "$S" && ok "a reason set by someone else is kept" || bad "a reason set by someone else is kept"
+expect "irreversible work refuses --end done" 1 "$(g --end done)"
+expect "... but can be handed off" 0 "$(g --end handed-off)"
+
 for m in baseline arm pause run hook end snapshot changed; do grep -q "^#   --$m " "$G" || bad "header documents --$m"; done; ok "header documents every mode"
 grep -q GATES_BUDGET "$G" && sed -n '2,30p' "$G" | grep -q GATES_BUDGET && ok "header documents the budget" || bad "header documents the budget"
 

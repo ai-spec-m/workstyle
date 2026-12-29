@@ -110,6 +110,7 @@ code — backend-builder and frontend-builder do that next, strictly from your s
    - `easy`: mechanical, at most 3 files, copies a precedent rated `safe to copy`.
    - `hard`: no precedent, or it touches auth, permissions, money, migrations, data
      deletion, concurrency or a public contract. These are never `easy`, however small.
+     Write which one: `hard: auth`.
    - `normal`: everything else, and whenever you are unsure between easy and normal.
 8. Stop after producing the spec; the orchestrator runs the spec gate.
 
@@ -161,7 +162,7 @@ it now>
 (no line may be left unmapped)
 
 ## Build tasks
-1. [backend | frontend] [easy | normal | hard] <what to build>: <files> — covers <target-goal lines>
+1. [backend | frontend] [easy | normal | hard: <why>] <what to build>: <files> — covers <target-goal lines>
 (ordered; a task may rely only on the tasks above it)
 
 ## Out of scope

@@ -27,7 +27,8 @@ plugins/workstyle/
   agents/advisor.md                   <- read-only second opinion: spec, validator findings, stuck loop, final diff
   rules/chat-tasks.md                 <- SessionStart: goal + loop rule for tasks asked for in chat
   hooks/hooks.json                    <- guards (PreToolUse) + gates (Stop/SubagentStop)
-  scripts/gates.sh                    <- deterministic gates: gates.conf commands, secret scan, diff size
+  scripts/gates.sh                    <- deterministic gates: gates.conf commands, secret scan, weakened tests,
+                                         irreversible changes, diff size
   scripts/git-add-guard.sh            <- blocks force-push, push to default branch, reset --hard,
                                          clean -f, branch -D, deploy/publish/IaC, `git add .`/-A
   scripts/protected-file-guard.sh     <- opt-in: .workstyle/protected-files.conf
@@ -77,7 +78,8 @@ advisor on a stuck loop) → advisor final check → commit → finish policy �
   go to Out of scope), the advisor's verdict is the spec gate, and every assumption is
   listed in the summary. `--gated` adds human approval after the story and the spec.
 - **Hands off instead of guessing** on a one-way architecture decision, an advisor
-  `BLOCK`, a failed tests-first check, a diff over `max_diff_lines`, or `NEEDS HUMAN
+  `BLOCK`, a failed tests-first check, a diff over `max_diff_lines`, a deleted test file, an
+  irreversible change (dropped table or column, bulk delete), or `NEEDS HUMAN
   DECISION`. Work in progress is committed locally, `failure.md` says what a human must
   decide, and nothing is pushed.
 - **Parallel hypothesis search.** For a bug whose cause isn't proven, 2-4 read-only agents
@@ -96,7 +98,7 @@ advisor on a stuck loop) → advisor final check → commit → finish policy �
   claims, and the advisor tries to disprove its critical findings before a fix round.
 - **Gates are hooks, not prompts.** Once armed (always before the first builder), a
   builder can't finish while any `gates.conf` command fails, a secret appears in the
-  diff, or the dependency audit fails. The hook trusts a copy of the config frozen
+  diff, a test is newly skipped, or the dependency audit fails. The hook trusts a copy of the config frozen
   outside the repo at run start. After 3 blocked stops the run is `gates-failed`.
 - **Never merges, never force-pushes, never deploys.** `git-add-guard.sh` blocks it.
   Add your own forbidden commands in `.workstyle/forbidden-commands.conf`.

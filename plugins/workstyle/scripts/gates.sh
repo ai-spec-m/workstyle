@@ -24,6 +24,8 @@
 # WORKSTYLE_STATE_DIR still works for tests.
 # Gate commands: one `name: command` per line. `audit: <cmd>` runs only when a lockfile
 # changed; `max_diff_lines: <n>` asks for a human when the diff is bigger.
+# Built in, always on: a secret scan, a block on newly skipped tests and on edits to the
+# tests-first tests, and a human is asked for when a test file is deleted or data is destroyed.
 # Each gate gets WORKSTYLE_GATE_TIMEOUT s (600), all gates together WORKSTYLE_GATES_BUDGET s
 # (1500, under the hook's 1800 s timeout: a hook the harness times out lets the stop through).
 # A gate that times out or never runs for lack of budget blocks.
@@ -74,6 +76,9 @@ if [ "$mode" = "--baseline" ]; then
   fi
   rm -rf "$fz"; mkdir -p "$fz/baseline"
   cp "$ws/gates.conf" "$fz/gates.conf"; echo "$base" > "$fz/base_sha"
+  # Frozen like base_sha: the commit holding the tests written before the builders (fix/refactor).
+  tsha=$(sed -n 's/^tests_sha: *//p' "$ws/runs/$run_name/status.md" | head -1)
+  tsha=$(git -C "$root" rev-parse -q --verify "${tsha:-x}^{commit}") && echo "$tsha" > "$fz/tests_sha"
   git -C "$root" symbolic-ref -q --short HEAD > "$fz/branch"
   git -C "$root" ls-files --others --exclude-standard -- . ':(exclude).workstyle' > "$fz/untracked.txt"
 fi
@@ -257,15 +262,75 @@ else
   echo "- secret-scan: pass" >> "$report.tmp"
 fi
 
-# Diff size never blocks a builder (it can't fix that by itself); it asks for a human instead.
+# Weakened tests. Compared as trees, so a moved test file counts as a rename, not a deletion.
+# A loosened assertion can't be told apart here; the validator looks for those.
+code_ext='\.([cm]?[jt]sx?|py|go|rb|java|kt|cs|php|swift|scala|rs|exs?|dart|sh)$'
+is_test() { awk -v ext="$code_ext" '{ p = $0; sub(/^.*\t/, "", p); q = "/" p }
+  (q ~ /\/(tests?|specs?|__tests__|e2e|cypress)\// && p ~ ext) || q ~ /\/test_[^\/]*\.py$/ ||
+  p ~ /_(test|spec)\.[a-z]+$/ || p ~ /\.(test|spec|cy|e2e)\.[cm]?[jt]sx?$/ || p ~ /Tests?\.(java|kt|cs|swift|php|scala)$/'; }
+tree=$(run_tree)
+[ -n "$tree" ] || fail test-checks "- test-checks: FAIL — couldn't read the changed files" "gates.sh couldn't build a tree of the changed files, so weakened tests can't be ruled out"
+tdiff() { git -c core.quotepath=off diff --no-color --no-ext-diff -M "$@" "$base" "$tree" -- . "$skip" 2>/dev/null; }
+skip_re='(^|[^a-z0-9_.])(it|test|describe|context|suite)(\.[a-z]+)*\.(skip|only|fixme)([^a-z0-9_]|$)|(^|[^a-z0-9_.])x(it|describe|test|context|specify)[[:space:]]*\(|@(unittest\.|pytest\.mark\.)?(skip|xfail|ignore|disabled)([^a-z0-9_]|$)|pytest\.skip[[:space:]]*\(|\.skiptest[[:space:]]*\(|(^|[^a-z0-9_])t\.skip(f|now)?[[:space:]]*\(|#\[ignore|\[(fact|theory)[[:space:]]*\([[:space:]]*skip'
+# "-<TAB>text" for a removed line, "+<TAB>file:line<TAB>text" for an added one.
+skips=$(tdiff -U0 | awk '/^\+\+\+ /{f=substr($0,7); next} /^--- /{next} /^@@/{split($3,a,","); n=substr(a[1],2)+0; next}
+    /^-/{print "-\t" substr($0,2)} /^\+/{print "+\t" f ":" n "\t" substr($0,2); n++}' | grep -iE "$skip_re" \
+  | awk -F '\t' '{ t = $0; sub(/^-\t|^\+\t[^\t]*\t/, "", t); gsub(/[[:space:]]+/, "", t) }
+    $1 == "-" { gone[t]++; next } { loc[++k] = $2; txt[k] = t }
+    END { for (i = 1; i <= k; i++) if (gone[txt[i]]-- <= 0) print loc[i] }' \
+  | while IFS= read -r l; do printf '%s\n' "${l%:*}" | is_test | grep -q . && printf '%s\n' "$l"; done | head -n 10)
+if [ -n "$skips" ]; then
+  fail skipped-tests "$(printf -- '- skipped-tests: FAIL\n```\n%s\n```' "$skips")" \
+    "tests newly skipped, or others silenced by .only, at:
+$skips
+Make the test pass instead. If the test itself is wrong, leave it as it was and report it."
+else
+  echo "- skipped-tests: pass" >> "$report.tmp"
+fi
+if [ -f "$fz/tests_sha" ]; then
+  tsha=$(cat "$fz/tests_sha")
+  edited=$(git diff --name-only --no-renames "$base" "$tsha" -- . "$skip" | while IFS= read -r f; do
+    git diff --quiet "$tsha" "$tree" -- ":(top,literal)$f" || printf '%s\n' "$f"; done)
+  if [ -n "$edited" ]; then
+    fail tests-first "$(printf -- '- tests-first: FAIL\n```\n%s\n```' "$edited")" \
+      "the tests written before the build were changed. Restore them from $tsha and fix the code instead:
+$edited"
+  else
+    echo "- tests-first: pass" >> "$report.tmp"
+  fi
+fi
+
+# These may be right, so they never block a builder; they ask for a human instead.
+ask=""
+deleted=$(tdiff --name-status --diff-filter=D | is_test | cut -f2 | head -n 5 | tr '\n' ' ')
+[ -n "$deleted" ] && ask="tests-deleted ${deleted% }"
+# Data destroyed for good, outside tests, docs and a migration's own down/rollback part.
+drop_re='drop[[:space:]]+(table|column|database|schema)[^a-z]|truncate[[:space:]]+table[^a-z]|delete[[:space:]]+from[[:space:]]+(["`]?[a-z0-9_.]+["`]?[[:space:]]*;|[a-z0-9_.]+["'"'"'`)])|(drop_table|drop_column|droptable|dropcolumn|dropschema|dropdatabase|remove_column|removecolumn|deletemodel|removefield)[[:space:]]*\(|remove_column[[:space:]]+:|drop_table[[:space:]]+:|deletemany[[:space:]]*\([[:space:]]*(\{[[:space:]]*\})?[[:space:]]*\)|flushall|flushdb'
+destroys=$(printf '%s\n' "$added_lines" | grep -iE "^[^:]*:[0-9]+:.*($drop_re)" | grep -viE '^[^:]*(\.(md|mdx|txt|rst)|[._]down\.sql|/down\.sql):' \
+  | grep -vE '^[^:]*:[0-9]+:[[:space:]]*(--|#|//|/?\*)' | cut -d: -f1,2 | while IFS=: read -r f n; do
+    printf '%s\n' "$f" | is_test | grep -q . && continue
+    awk -v n="$n" '{ l = tolower($0) }
+      l ~ /(def|function|async|void|exports\.|const)[[:space:]]+(downgrade|down)([^a-z0-9_]|$)|exports\.down|^[[:space:]]*down[[:space:]]*[:(]|migrate:down|\+goose[[:space:]]+down/ { down = 1 }
+      l ~ /(def|function|async|void|const)[[:space:]]+(upgrade|up)([^a-z0-9_]|$)|exports\.up|^[[:space:]]*up[[:space:]]*[:(]|migrate:up|\+goose[[:space:]]+up/ { down = 0 }
+      NR == n { exit down }' "$f" && printf '%s:%s\n' "$f" "$n"; done | head -n 5 | tr '\n' ' ')
+[ -n "$destroys" ] && ask="${ask:+$ask; }irreversible ${destroys% }"
+[ -n "$ask" ] && echo "- needs a human: $ask" >> "$report.tmp"
+
+# Same for diff size: a builder can't fix that by itself.
 added=$(git diff --numstat --no-renames "$base" -- . "$skip" 2>/dev/null | awk '{a+=$1+$2} END{print a+0}')
 new_lines=$(untracked | xargs -0 -r cat 2>/dev/null | wc -l | tr -d ' ')
 diff_lines=$((added + new_lines))
 echo "- diff size: $diff_lines lines${max_diff:+ (max $max_diff)}" >> "$report.tmp"
 if [ -n "$max_diff" ] && [ "$diff_lines" -gt "$max_diff" ] 2>/dev/null; then
-  put needs_human "diff-size $diff_lines > $max_diff"
-elif grep -q '^needs_human: diff-size' "$status" 2>/dev/null; then
-  grep -v '^needs_human: diff-size' "$status" > "$status.tmp" && mv "$status.tmp" "$status"
+  ask="diff-size $diff_lines > $max_diff${ask:+; $ask}"
+fi
+own='^needs_human: (diff-size|tests-deleted|irreversible) '
+if grep '^needs_human:' "$status" 2>/dev/null | grep -qvE "$own"; then
+  : # set by someone else: it already stops the run, so never replace or clear it
+elif [ -n "$ask" ]; then
+  put needs_human "$ask"
+elif grep -qE "$own" "$status" 2>/dev/null; then
+  grep -vE "$own" "$status" > "$status.tmp" && mv "$status.tmp" "$status"
 fi
 
 mv "$report.tmp" "$report"
@@ -273,7 +338,7 @@ sha=$(git rev-parse --short HEAD)
 if [ -z "$failed" ]; then
   put gates "pass @ $sha"; echo 0 > "$fz/blocks"; run_tree > "$fz/passed_tree"
   if [ "$ending" = done ]; then
-    # Checked after the run, which may have just set needs_human (diff size).
+    # Checked after the run, which may have just set needs_human.
     nh=$(sed -n 's/^needs_human: *//p' "$status" | head -1)
     [ -n "$nh" ] && { echo "workstyle gates: can't end the run as done while needs_human is set: $nh" >&2; exit 1; }
     finish done

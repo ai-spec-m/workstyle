@@ -1,6 +1,6 @@
 ---
 name: feature-factory
-description: Build one feature, fix or refactor end-to-end on its own branch — research -> story -> spec -> build -> test -> validate -> commit/draft PR — with hook-enforced gates (the repo's own typecheck/lint/test/build, secret scan, diff size). Autonomous by default and safe to run headless; --gated pauses for human approval after the story and the spec. Run it explicitly as /workstyle:feature-factory [--gated] <ticket key, URL or request>.
+description: Build one feature, fix or refactor end-to-end on its own branch — research -> story -> spec -> build -> test -> validate -> commit/draft PR — with hook-enforced gates (the repo's own typecheck/lint/test/build, secret scan, weakened tests, diff size). Autonomous by default and safe to run headless; --gated pauses for human approval after the story and the spec. Run it explicitly as /workstyle:feature-factory [--gated] <ticket key, URL or request>.
 disable-model-invocation: true
 ---
 
@@ -62,6 +62,7 @@ gates (Steps 2 and 3); everything else behaves the same.
 | Spec `## Design pattern` | Follow the spec's own decision once the advisor has checked it; never ask. Always list the decision and why in the summary |
 | Spec `## Suggested improvement` isn't "none" | Build to the existing precedent; always list it in the summary |
 | Tests-first check fails (Step 3.5) | Hand off |
+| Gates report a deleted test file or an irreversible change (dropped table or column, bulk delete) | `needs_human:` is set. If the spec doesn't call for it, have a fresh worker undo it as a builder pass; otherwise hand off. Never reword code to get past the check |
 | `needs_human:` in `status.md`, validator `NEEDS HUMAN DECISION`, advisor `BLOCK` | Hand off |
 | `--changed` list and the agents' file lists disagree | Stage the `--changed` list; note the mismatch in the PR body and summary |
 | Jira writes, debt runs, pattern refresh | Never done by the run; listed in the summary |
@@ -332,7 +333,8 @@ counting Step 6 loops, a Step 7 `RECONSIDER` and the CI-fix round.
 
 Dispatch with the story and goal paths, every worker's report path, the context block
 and the `00-inputs.md` path (`XRAY_SCENARIOS`). It writes tests for every Must pass
-line, one per Xray scenario named with its key. Then run `G --run` yourself and
+line, one per Xray scenario named with its key, and briefly breaks the code to prove
+each Must pass test can fail. Then run `G --run` yourself and
 keep `<run dir>/gates-latest.md`.
 
 ## Step 6 - implementation-validator -> loop if needed
@@ -376,7 +378,10 @@ or the builders' summaries**: it judges the diff, not what the builders say they
    - `local`: no push.
    - `draft-pr`: `git push -u origin ff/<slug>` (a hook blocks it unless the gates
      passed on exactly what is committed; if so, fix that, never work around it), then `gh pr create --draft
-     --fill-first` with a body from the run dir: story, target-goal scorecard, spec
+     --fill-first` with a body from the run dir. It opens with `## Check these first`: one
+     line with file:line for each part of the diff that touches auth, permissions, money,
+     migrations, data deletion, concurrency or a public contract (start from the spec's
+     `hard` tasks), or "nothing sensitive". Then: story, target-goal scorecard, spec
      summary, gate report, advisor verdicts, and `debt.md` as "Known issues, not
      fixed here". Then `gh pr checks --watch --fail-fast`. If a check fails, fetch
      `gh run view <id> --log-failed` (id from `gh pr checks --json name,state,link`)

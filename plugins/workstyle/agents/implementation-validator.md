@@ -47,6 +47,8 @@ files.
    real gaps? Every Xray scenario without a matching test is a critical gap. If
    `FIGMA_DATA` isn't "none", a UI that departs from it without a stated reason
    is also a critical gap.
+   A Must pass test marked "not proven" without a good reason is Important. If you can
+   see it would pass with the feature broken, that line isn't covered: critical.
 3. **Naming/pattern consistency** with the rest of the repo.
 4. **Error handling**: are failure modes from the story's "edge cases" section
    actually handled, not just tested?
@@ -61,7 +63,8 @@ files.
 6. **Existing code and tests**:
    - Run `git diff <base_sha> -- <test files>` (base_sha is in the run's
      `status.md`). A deleted test, a new `.skip`/`xit`/`@skip`, or a loosened
-     assertion in a test that existed before the run is critical. If
+     assertion in a test that existed before the run is critical. The gates catch
+     skips and deletions, never a loosened assertion: that one is yours to find. If
      `status.md` has `tests_sha:`, any change since it to the tests written
      first (`git diff <tests_sha> -- <those files>`) is critical too.
    - New code that repeats a known anti-pattern from `PATTERNS_DIR` or

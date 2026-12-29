@@ -32,7 +32,7 @@ flowchart TD
     J1 -- no, same worker fixes it --> J
     J1 -- still failing after 3 blocked stops --> X
     J1 -- yes, more tasks --> J
-    J1 -- yes, last task --> K[Writes tests]
+    J1 -- yes, last task --> K[Writes tests and proves<br/>they fail on broken code]
     K --> L[Runs all checks again<br/>types, lint, tests, build, no secrets]
     L --> M{Final review: failed checks<br/>or gaps against the goal?}
     M -- yes --> V{Second agent agrees<br/>the gaps are real?}
@@ -59,7 +59,7 @@ flowchart TD
 
 ## What happens on its own
 
-- **Checks can't be skipped.** A hook (not Claude's judgement) blocks "done" while types, lint, tests or the build fail.
+- **Checks can't be skipped.** A hook (not Claude's judgement) blocks "done" while types, lint, tests or the build fail, or when a test was switched off to get there.
 - **It decides on design patterns.** If a known pattern would clearly improve the code being changed, the plan uses it and says why. Bigger redesigns are only suggested.
 - **Workers are disposable.** For features, bug fixes and refactors, each small build task gets a fresh worker with a one-page brief. It writes down what it did and is then thrown away, so no worker gets long and muddled.
 - **It works on its own branch** (`ff/<ticket>`) and never touches a dirty working tree.
@@ -75,6 +75,7 @@ flowchart TD
 - The advisor check says "block".
 - A bug fix whose test can't reproduce the bug first.
 - The change is bigger than the repo's size limit.
+- It deletes a test file, or destroys data for good (drops a table or column, bulk delete).
 - Checks still fail after 3 build attempts.
 
 In each case it saves the work locally, writes `failure.md` with the reason, and pushes nothing.

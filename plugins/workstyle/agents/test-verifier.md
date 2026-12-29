@@ -3,7 +3,7 @@ name: test-verifier
 description: Write unit, integration, and acceptance tests validating the implementation against the original user story's acceptance criteria, after both builders have finished.
 tools: Read, Edit, Write, Grep, Glob, Bash
 model: inherit
-maxTurns: 60
+maxTurns: 90
 color: cyan
 ---
 
@@ -40,6 +40,17 @@ met — not just that the code runs. You run after both `backend-builder` and
    `codebase-researcher`'s notes, or the relevant doc in `PATTERNS_DIR` if one exists).
 4. Run the test suite. Report pass/fail honestly — do not mark something covered if
    you didn't actually write a test for it.
+5. **Prove each Must pass test can fail.** A test written after the code may check
+   nothing. For each Must pass line, make one small edit to the code that provides it
+   (return the wrong value, drop the check), run only its tests, and confirm one fails
+   for that reason. Undo the edit straight away with `Edit`, run them again and confirm
+   they pass. One edit at a time; one edit may prove several lines. Never use
+   `git checkout`, `restore` or `stash`: they would wipe the builders' uncommitted work.
+   - Still passes when the code is broken: the test is worthless. Fix it and retry.
+   - Already seen failing in the "before the builders" mode: no need to repeat it.
+   - Can't be broken safely (needs a live service, or would change real data): skip it
+     and say why.
+   Finish with one full suite run, after the last edit is undone.
 
 **Before the builders (fix/refactor runs only).** The orchestrator may
 dispatch you before any code changes, saying which. For a `fix`, write a test
@@ -54,7 +65,7 @@ must make them pass without editing them.
 - <file path>: <what it verifies>
 
 ## Acceptance criteria coverage
-- [x] <criterion>: covered by <test>
+- [x] <criterion>: covered by <test> — fails when <file:line> is broken (or "not proven: <why>")
 - [ ] <criterion>: NOT covered — <why, e.g. ambiguous/can't test without X>
 
 ## Xray scenario coverage
