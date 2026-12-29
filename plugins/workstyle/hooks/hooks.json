@@ -5,7 +5,16 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -v jq >/dev/null || echo 'workstyle: jq is not installed, so its PreToolUse guards block every Bash/Edit/Write call. Install jq.' >&2; f=\"$CLAUDE_PLUGIN_DATA/learnings.md\"; if [ -f \"$f\" ]; then n=$(grep -c '^- tag:' \"$f\"); echo \"workstyle plugin: $n learnings captured — /workstyle:review-learnings to promote any.\"; fi"
+            "command": "command -v jq >/dev/null || echo 'workstyle: jq is not installed, so its PreToolUse guards block every Bash/Edit/Write call. Install jq.' >&2"
+          },
+          {
+            "type": "command",
+            "command": "cat \"${CLAUDE_PLUGIN_ROOT}/rules/chat-tasks.md\""
+          },
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/load-learnings.sh\"",
+            "timeout": 30
           }
         ]
       }

@@ -22,7 +22,8 @@ mkrepo() { # mkrepo <name> <gates.conf>
 g()    { CLAUDE_PROJECT_DIR=$R bash "$G" "$@" </dev/null >/dev/null 2>&1; echo $?; }
 hook() { local j=${1:-'{"session_id":"s","hook_event_name":"Stop"}'}; printf '%s\n' "$j" | CLAUDE_PROJECT_DIR=$R bash "$G" --hook >"$T/out" 2>&1; echo $?; }
 err()  { CLAUDE_PROJECT_DIR=$R bash "$G" "$@" </dev/null 2>&1 >/dev/null; }
-fz()   { echo "$WORKSTYLE_STATE_DIR/runs/$(printf %s "$R" | git hash-object --stdin)"; }
+# git's own path for the repo: on Windows it differs from $R (C:/... vs /tmp/...)
+fz()   { echo "$WORKSTYLE_STATE_DIR/runs/$(printf %s "$(git -C "$R" rev-parse --show-toplevel)" | git hash-object --stdin)"; }
 L=.workstyle/runs/r1/gates-latest.md
 start() { g --baseline >/dev/null; g --arm >/dev/null; }
 
@@ -71,6 +72,18 @@ s1=$(CLAUDE_PROJECT_DIR=$R bash "$G" --snapshot); s2=$(CLAUDE_PROJECT_DIR=$R bas
 [ -n "$s1" ] && [ "$s1" = "$s2" ] && ok "--snapshot is stable" || bad "--snapshot is stable"
 echo more >> feature.js
 [ "$s1" != "$(CLAUDE_PROJECT_DIR=$R bash "$G" --snapshot)" ] && ok "--snapshot changes when the tree changes" || bad "--snapshot changes when the tree changes"
+
+mkrepo lock 'test: true'; g --baseline >/dev/null
+as() { CLAUDE_CODE_SESSION_ID=$1 g "$2"; }
+expect "a session arms a free run" 0 "$(as one --arm)"
+expect "another session can't arm it" 1 "$(as two --arm)"
+expect "the owner can re-arm" 0 "$(as one --arm)"
+touch -d '2 hours ago' "$(fz)/lock"; hook '{"session_id":"two","hook_event_name":"Stop"}' >/dev/null
+expect "a silent owner's lock expires; others don't refresh it" 0 "$(as two --arm)"
+touch -d '2 hours ago' "$(fz)/lock"; hook '{"session_id":"two","hook_event_name":"Stop"}' >/dev/null
+expect "the owner's stop refreshes the lock" 1 "$(as one --arm)"
+as two --pause >/dev/null
+expect "--pause frees the run" 0 "$(as one --arm)"
 
 mkrepo blocks 'test: test ! -f broken'; start; touch broken
 r="$(hook) $(hook) $(hook) $(hook)"

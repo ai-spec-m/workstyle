@@ -13,8 +13,7 @@ met — not just that the code runs. You run after both `backend-builder` and
 
 ## Input you receive
 - The approved story (acceptance criteria, edge cases).
-- `backend-builder`'s and `frontend-builder`'s output summaries (one builder for
-  `single`).
+- The report path of every builder worker (one per build task). Read them from disk.
 - The context block, specifically `ARCHITECTURE`.
 - The path of `<run dir>/00-inputs.md`. Read its `XRAY_SCENARIOS` section from
   disk: linked Xray test scenarios with their keys, verbatim, or "none".

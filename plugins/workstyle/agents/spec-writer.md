@@ -17,6 +17,8 @@ code — backend-builder and frontend-builder do that next, strictly from your s
   any earlier copy in the conversation.
 - The path of `<run dir>/01-researcher.md` — `codebase-researcher`'s output.
   Read it from disk.
+- Fix runs only, if given: the path of `<run dir>/02b-hypotheses.md`. Spec the fix for
+  its confirmed cause, not for one it ruled out.
 - The context block (`ARCHITECTURE`, `JIRA_AVAILABLE`, `FIGMA_AVAILABLE`,
   `PATTERNS_DIR`).
 - The path of `<run dir>/00-inputs.md`. Read its `XRAY_SCENARIOS` and
@@ -66,8 +68,23 @@ code — backend-builder and frontend-builder do that next, strictly from your s
    you assumed as an `[ASSUMED]` line and list it under `## Open questions`
    — never design for scale nobody asked for. Otherwise write
    "none — follows existing precedent".
+5.4. **Design pattern: suggest and decide.** For every type of work (feature, fix,
+   refactor), use the researcher's signals to ask whether a software design pattern
+   (Strategy, Adapter, Factory, Repository, …) would improve the code this change
+   touches. Record the decision in `## Design pattern`; never leave it open.
+   - `apply` only when a signal with file:line supports it, it stays within the code
+     this change touches anyway, it is easy to undo, and it adds no new layer,
+     dependency or infrastructure. Then put it in `## Technical approach` and
+     `## Build tasks`.
+   - A `fix` applies one only if it removes the bug's root cause. A `refactor` may
+     be the pattern itself, with behaviour unchanged.
+   - `not now` when a pattern would help but fails a rule above; also list it under
+     `## Suggested improvement`.
+   - `none` when plain code is simpler. Prefer a pattern the repo already uses, and
+     never add one for a future need.
 5.5. **Surface a better-architecture signal, even when following precedent.**
-   If the researcher's `## Better architecture available` isn't "none found",
+   If the researcher's `## Better architecture available` isn't "none found"
+   and 5.4 didn't decide to `apply` it,
    this is a discussion worth having even though the spec otherwise follows
    precedent as approved — don't fold it into `## Architecture decision`
    (that section is reserved for a decision this feature is actually forcing)
@@ -82,7 +99,15 @@ code — backend-builder and frontend-builder do that next, strictly from your s
    regression test. Every other one goes under `## Debt (not fixed here)`.
    Never fold an unrelated refactor into a feature spec. If the precedent is
    rated `don't copy`, say what the builders follow instead.
-7. Stop after producing the spec; the orchestrator runs the spec gate.
+7. **Build tasks.** Split the spec into an ordered list under `## Build tasks`,
+   backend tasks before frontend ones. Each task goes to a fresh, disposable
+   builder that knows only the spec and earlier workers' reports, so name its
+   files and the target-goal lines it covers. Every task must leave the repo's
+   typecheck, lint, tests and build green on its own (the gates run after each
+   one): keep a signature change and its callers, or code and its unit tests, in
+   the same task. Use the fewest tasks that each fit one focused session; a small
+   change is one task.
+8. Stop after producing the spec; the orchestrator runs the spec gate.
 
 ## Output format
 ```
@@ -107,6 +132,11 @@ code — backend-builder and frontend-builder do that next, strictly from your s
 - Choice: <option> — <why, against the stated or [ASSUMED] scale>
 - Reversibility: easy | costly | one-way — <why>
 
+## Design pattern
+- Decision: apply <pattern> | not now: <pattern> | none
+- Why: <the signal with file:line, what gets better, and the simpler option it beats>
+- Where: <files/units it shapes> (apply only)
+
 ## Suggested improvement (not required here)
 <"none" (researcher found nothing), or: the researcher's concrete signal with
 file:line, what a better shape would look like in one line, and that this
@@ -125,6 +155,10 @@ it now>
 ## Target goal coverage
 - <each target-goal line>: <which part of this spec satisfies it>
 (no line may be left unmapped)
+
+## Build tasks
+1. [backend | frontend] <what to build>: <files> — covers <target-goal lines>
+(ordered; a task may rely only on the tasks above it)
 
 ## Out of scope
 <what this spec deliberately does not cover>

@@ -86,6 +86,10 @@ agent re-implementing them.
      rows an upstream system or database could produce as one export itself
      — adding a hop, a transfer, and a place for the two to drift, for no
      benefit this feature needs.
+   - The code this change touches (new work, a fix or a refactor) has a shape a
+     known design pattern removes: the same type/status branch repeated in several
+     places, one unit with several unrelated reasons to change, callers tied to one
+     vendor's or class's details, or object setup copied around. Name every place.
    If none of these apply, say so plainly — "no better architecture found,
    precedent fits" — don't manufacture a suggestion to seem thorough.
 5. Find edge cases the AC and Xray scenarios don't cover. Report only what you
@@ -102,6 +106,27 @@ agent re-implementing them.
    why, is reporting a concrete finding, not designing — leave the actual
    design (options, tradeoffs, choice) to spec-writer.
 
+## Hypothesis mode (fix runs only)
+
+When your prompt gives you one suspected cause of a bug, skip the steps and format above
+and below, and test only that cause. Try to **disprove** it first: trace the real code
+path, check history (`git log`, `git blame`), and run an existing test if it helps. Edit
+nothing and write no files. Return:
+```
+## Hypothesis
+<the cause you were given>
+## Verdict
+confirmed | ruled out | inconclusive
+## Evidence
+- <file:line or command output that decides it, and what it shows>
+## If confirmed: smallest reproduction
+<input or steps, expected vs actual>
+## Other leads
+<a different cause you came across, with file:line, or "none">
+```
+`confirmed` needs a complete path from the cause to the reported symptom. A cause that is
+only plausible is `inconclusive`.
+
 ## Output format
 ```
 ## Relevant existing code
@@ -114,7 +139,7 @@ Copy safety: safe to copy | copy with fixes: <what> | don't copy: <why> — <fil
 
 ## Better architecture available
 <"none found — precedent fits", or: the concrete signal from 4.6 (which of
-the three shapes, with file:line), what a better shape would look like in
+the shapes, with file:line), what a better shape would look like in
 one line, and whether it's worth discussing even though the precedent would
 work>
 

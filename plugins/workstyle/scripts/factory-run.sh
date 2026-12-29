@@ -10,6 +10,7 @@
 #   4  no run dir was created: the pipeline never started (prerequisites missing, or skipped)
 #   5  claude stopped while the run was still `running`/`paused` (budget, crash, early stop)
 #   other non-zero: claude itself failed (auth, gateway, bad flag)
+# Each run adds a line to .workstyle/factory-runs/costs.tsv (cost, time, turns, rounds, workers).
 # It never merges a PR.
 set -uo pipefail
 
@@ -70,12 +71,24 @@ claude -p "$PROMPT" \
 rc=$?
 
 run="$(find .workstyle/runs -mindepth 1 -maxdepth 1 -type d -newer "$marker" 2>/dev/null | sort | tail -n 1)"
+state="$(sed -n 's/^state: *//p' "$run/status.md" 2>/dev/null | tail -n 1)"
+
+# Cost log, from claude's final result event ("?" when it was killed before writing one).
+result="$(grep '"type":"result"' "$LOG" | tail -n 1)"
+num() { local v; v="$(printf '%s' "$result" | grep -oE "\"$1\":[0-9.eE+-]+" | head -n 1 | cut -d: -f2)"; printf '%s' "${v:-?}"; }
+costs=.workstyle/factory-runs/costs.tsv
+[ -f "$costs" ] || printf 'started\trun\tstate\tcost_usd\tduration_ms\tturns\tbuilder_rounds\tworkers\n' > "$costs"
+rounds="$(sed -n 's/^builder_passes: *//p' "$run/status.md" 2>/dev/null | tail -n 1)"
+workers="$(find "$run" -name '04-*-brief.md' 2>/dev/null | wc -l | tr -d ' ')"
+printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$stamp" "$(basename "${run:-none}")" "${state:-not-started}" \
+  "$(num total_cost_usd)" "$(num duration_ms)" "$(num num_turns)" "${rounds:-?}" "$workers" >> "$costs"
+echo "factory-run: cost \$$(num total_cost_usd) of \$$BUDGET budget (history: $costs)" >&2
+
 if [ -z "$run" ]; then
   [ "$rc" -ne 0 ] && { echo "factory-run: claude exited $rc before a run started — see $LOG" >&2; exit "$rc"; }
   echo "factory-run: BLOCKED — the pipeline never started a run (no .workstyle/runs/ dir). See $LOG" >&2
   exit 4
 fi
-state="$(sed -n 's/^state: *//p' "$run/status.md" 2>/dev/null | tail -n 1)"
 echo "factory-run: $run state=${state:-unknown} (log: $LOG)" >&2
 case "$state" in
   done) exit 0 ;;

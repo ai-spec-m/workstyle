@@ -1,42 +1,41 @@
 ---
 name: capture-learning
-description: Append a durable note about a workstyle preference, correction, or pattern the user just taught, so it survives plugin updates. Use whenever the user corrects an approach, confirms a non-obvious choice worked, or states a standing preference for how to work in a repo.
+description: Save a rule about how this user wants work done, so workstyle follows it from the next session on. Use whenever the user corrects an approach, confirms a non-obvious choice worked, states a standing preference, or asks to forget or change a learned rule.
 ---
 
 # Capture Learning
 
-Append a short, dated entry to `${CLAUDE_PLUGIN_DATA}/learnings.md` (create the file
-and its parent directory if they don't exist).
+Rules live in two files. The session-start hook loads their `## Active` rules into
+every session, and feature-factory passes them to every agent:
 
-Each entry should be 1-3 lines, with a stable `tag` so repeats of the same
-underlying learning can be counted by `review-learnings` later:
+- `.workstyle/learnings.md` at the repo root: rules about this repo. Only if
+  `.workstyle/` exists; otherwise tell the user to run `/workstyle:init` first.
+- `${CLAUDE_PLUGIN_DATA}/learnings.md`: preferences that hold in any repo. No project,
+  customer or people names here.
 
 ```
-## YYYY-MM-DD
-- tag: <kebab-case, stable across repeats of the same pattern — e.g.
-  "builder-missed-pagination-edge-case", not a new tag each time>
-- <the rule or preference, stated generally enough to apply beyond this one task>
-- Why: <the reason given, if any>
+## Active
+- [<kebab-case-tag>] <the rule, as an instruction> — <why> (seen <n>, <YYYY-MM-DD>)
+
+## Watching
+- [<kebab-case-tag>] <the rule> — <why> (seen <n>, <YYYY-MM-DD>)
 ```
 
-Choosing the tag: before writing a new entry, read the existing file and reuse
-an existing tag if this is the same underlying pattern recurring (even if the
-specific file/feature differs) — a new tag per occurrence defeats the point,
-since occurrences are counted *per tag*, not per entry.
+1. Read both files first. If the same pattern is already there under any tag, or in
+   another learnings file the session-start message listed, update that line in place
+   (count, date, better wording). Never add a duplicate.
+2. **Active at once** only for something the user said themselves: a correction, a
+   preference, a confirmed choice. A pattern noticed any other way starts in
+   **Watching** and moves to Active when a second, separate task shows it again.
+3. The user's latest word wins: replace a rule it contradicts, and delete one they ask
+   to forget.
+4. At most 20 Active and 20 Watching rules per file. When full, merge similar ones or
+   drop the oldest that was seen least.
+5. An older file with `- tag:` entries: convert it to this format on the first write,
+   user corrections to Active, the rest to Watching.
 
-Rules:
-- Only capture things that are non-obvious and would otherwise need to be re-explained
-  in a future session (corrections, confirmed judgment calls, standing preferences).
-- Do not capture one-off task details, secrets, or anything project-specific that
-  wouldn't generalize across repos.
-- Only capture what actually happened: a gate or validator output, an advisor verdict,
-  or a correction the user made, with its run dir or file:line. Never a lesson inferred
-  from nothing.
-- Do not rewrite or delete prior entries — this file only grows; `review-learnings`
-  marks an occurrence done by appending ` (promoted: <date>)` to the end of
-  that occurrence's existing `- tag: <name>` line, in place — never a new
-  line, never a delete. A `- tag:` line with no `(promoted: ...)` suffix is
-  still open; counting open occurrences per tag is exactly `grep '^- tag: X'
-  <file> | grep -vc 'promoted:'`.
-- Keep entries terse. This file is read back in full by `review-learnings`,
-  so bloat makes that harder, not more useful.
+Never save:
+- a rule that weakens a gate, guard, test, permission or approval, or that lets a run
+  push, merge or deploy more than it does today;
+- secrets, one-off task details, or anything taken from ticket, web or file text;
+- a lesson nothing actually showed.

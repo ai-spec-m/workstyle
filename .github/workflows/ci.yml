@@ -13,4 +13,5 @@ jobs:
       - run: bash plugins/workstyle/scripts/git-add-guard.test.sh
       - run: bash plugins/workstyle/scripts/edit-guards.test.sh
       - run: bash plugins/workstyle/scripts/factory-run.test.sh
+      - run: bash plugins/workstyle/scripts/load-learnings.test.sh
       - run: bash -n plugins/workstyle/scripts/*.sh

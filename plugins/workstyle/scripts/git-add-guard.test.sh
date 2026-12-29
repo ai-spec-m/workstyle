@@ -37,4 +37,30 @@ expect "wrapped publish is caught" 2 "$(run 'bash -c "npm publish"')"
 expect "mentioning a forbidden command is not blocked" 0 "$(run 'echo "never run terraform apply"')"
 expect "glob in a command is not expanded by the guard" 0 "$(run 'ls /*/*/*/*')"
 
+# Push of an active run's branch needs passing gates on exactly what is committed.
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+export CLAUDE_PROJECT_DIR="$T/r" CLAUDE_PLUGIN_DATA="$T/data"
+gates() { bash "$(dirname "$G")/gates.sh" "$@" >/dev/null 2>&1; }
+r() { git -C "$T/r" "$@" >/dev/null 2>&1; }
+mkdir -p "$T/r/.workstyle/runs/r1"; r init; r config user.email t@t; r config user.name t
+echo a > "$T/r/a.txt"; r add a.txt; r commit -m init; r switch -c ff/x
+echo .workstyle/ >> "$T/r/.git/info/exclude"; echo mine > "$T/r/untracked-before.txt"
+echo r1 > "$T/r/.workstyle/current"; echo 'test: test ! -f broken' > "$T/r/.workstyle/gates.conf"
+printf 'base_sha: %s\n' "$(git -C "$T/r" rev-parse HEAD)" > "$T/r/.workstyle/runs/r1/status.md"
+P='git push -u origin ff/x'
+expect "push with no active run is allowed" 0 "$(run "$P")"
+gates --baseline
+expect "run branch push before any passing gates is blocked" 2 "$(run "$P")"
+echo b >> "$T/r/a.txt"; echo n > "$T/r/new.txt"; gates --run
+expect "push with uncommitted run changes is blocked" 2 "$(run "$P")"
+r add a.txt new.txt; r commit -m work
+expect "push of exactly what passed is allowed" 0 "$(run "$P")"
+expect "another branch is not affected" 0 "$(r switch -c other; run 'git push origin other'; r switch ff/x)"
+echo c >> "$T/r/a.txt"; r add a.txt; r commit -m late
+expect "push of a commit made after the gates is blocked" 2 "$(run "$P")"
+gates --run
+expect "... until the gates pass again" 0 "$(run "$P")"
+touch "$T/r/broken"; gates --run
+expect "push after failing gates is blocked" 2 "$(run 'git push origin HEAD')"
+
 echo; echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

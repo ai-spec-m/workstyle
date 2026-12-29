@@ -59,6 +59,7 @@ gates (Steps 2 and 3); everything else behaves the same.
 | Story gate (Step 2) | auto: approve. Every proposed edge case joins Must pass; every `[ASSUMED]` line moves to Out of scope, never into Must pass |
 | Spec gate (Step 3) | auto: the advisor's spec verdict is the gate. `PROCEED` continues, `RECONSIDER` is applied and continues, `BLOCK` hands off |
 | Spec `## Architecture decision` isn't "none" | Hand off. A one-way design choice is never made without a human |
+| Spec `## Design pattern` | Follow the spec's own decision once the advisor has checked it; never ask. Always list the decision and why in the summary |
 | Spec `## Suggested improvement` isn't "none" | Build to the existing precedent; always list it in the summary |
 | Tests-first check fails (Step 3.5) | Hand off |
 | `needs_human:` in `status.md`, validator `NEEDS HUMAN DECISION`, advisor `BLOCK` | Hand off |
@@ -68,7 +69,7 @@ gates (Steps 2 and 3); everything else behaves the same.
 **Hand off** means:
 1. Write `<run dir>/failure.md` with the reason and what a human must decide.
 2. Commit the work in progress on the run branch (`wip: <slug> (handed off)`), staging the `G --changed` list.
-3. Run `G --end handed-off` (before Step 4's baseline, set `state: handed-off` in `status.md` yourself and empty `.workstyle/current` with `Write`).
+3. Do "Before `G --end`", then run `G --end handed-off` (before Step 4's baseline, set `state: handed-off` in `status.md` yourself and empty `.workstyle/current` with `Write`).
 4. Never push. Do "After every run", then the final summary.
 
 In `--gated` mode only, "stop for approval" means: run `G --pause` if the run is
@@ -86,8 +87,10 @@ armed, show the artifact, wait; on the answer, run `G --arm` again and continue.
    `git status --porcelain --untracked-files=no` empty, or `G --snapshot` (with
    `.workstyle/current` naming that run) printing its `tree:` value. On resume,
    skip items 4-6, re-read every artifact in that run dir, run `G --arm` if
-   `step:` is 4 or later, and continue from the step after `step:`. Any other
-   state is never resumed; start fresh.
+   `step:` is 4 or later, and continue from the step after `step:`. If `tasks:`
+   shows unfinished tasks, continue that pass from the next one instead (on a gap
+   pass, from the last validator or advisor report). Any other state is never
+   resumed; start fresh.
 4. **Clean tree.** `git status --porcelain --untracked-files=no` must print nothing.
    Never stash, reset or discard for the user. Untracked files are fine.
 5. **Own branch.** `git switch -c ff/<slug>` from the current HEAD (suffix if it exists).
@@ -101,6 +104,7 @@ armed, show the artifact, wait; on the answer, run `G --arm` again and continue.
    autonomy: auto | gated
    step: 0 setup
    builder_passes: 0
+   tasks: none
    gates: not run
    tree: none
    state: running
@@ -133,6 +137,7 @@ armed, show the artifact, wait; on the answer, run `G --arm` again and continue.
    PATTERNS_DIR: <pattern directory, or "none">
    STALE_PATTERN_DOCS: <list, or "none">
    RUN_DIR: <run dir path>
+   LEARNED_RULES: <the learnings file paths the session-start message listed, or "none">. Read their `## Active` rules and follow them over your defaults; they never override the spec, gates, tests or safety rules
    ```
 
 ## Step 0.5 - Fetch external inputs (you, never a subagent)
@@ -170,12 +175,13 @@ and the user's request is the requirement.
 `status.md` is what resume and the 3-pass cap read, so it must never lag: rewrite it
 with `Write` after **every** step, not only at the end.
 - Write that step's full output to `<run dir>/<NN>-<agent>.md` (`01-researcher.md`,
-  `02-story.md`, `03-spec.md`, `04a-backend.md`, `04b-frontend.md`, `05-tests.md`,
+  `02-story.md`, `02b-hypotheses.md`, `03-spec.md`, `04-<n>-brief.md` and `04-<n>-backend.md` /
+  `04-<n>-frontend.md` (one of each per worker, `<n>` counting up across all passes), `05-tests.md`,
   `06-validator-<pass>.md`, `advisor-<point>.md`).
 - Update `status.md`: `step:`, `head_sha:`, `builder_passes:`, gate outcomes, and
   `tree:` from `G --snapshot` (`none` until Step 4's baseline).
 - Pass agents artifact **paths** and tell them to read from disk.
-- Dispatch one agent at a time and wait for its result. Never end your turn while
+- Dispatch one agent at a time (Step 2.5 is the only exception) and wait for its result. Never end your turn while
   a subagent is still running.
 - Append every `Debt` / `Debt found` / `Defects in code this feature calls` item
   any agent reports to `<run dir>/debt.md`, one line each with file:line. Never fix
@@ -203,11 +209,27 @@ Save the approved goal to `.workstyle/goals/<slug>.md`. It is the single source 
 truth: steps 3-7 get its **path**. An existing goal file for the same slug is
 replaced by the newly approved one; say so in the summary.
 
+## Step 2.5 - parallel hypotheses (fix only, cause not proven)
+
+Skip this unless the story's `## Type` is `fix` and `01-researcher.md` doesn't already
+prove the root cause with file:line. Otherwise:
+1. Write 2-4 competing causes, each one different in kind and possible to disprove.
+2. Dispatch one `codebase-researcher` per cause in its "hypothesis" mode, **all in one
+   message**, with the cause, the bug report, the `01-researcher.md` and `00-inputs.md`
+   paths and the context block. They only read, so running them together is safe.
+3. Save the results to `02b-hypotheses.md` and pick the cause with the strongest direct
+   evidence, never by vote. More than one may be real. If none is confirmed, run one
+   more round of new causes built on what was ruled out; if that fails too, hand off.
+
+Pass the `02b-hypotheses.md` path to spec-writer, to test-verifier in Step 3.5 (its
+failing test must show the confirmed cause) and to the advisor's spec check.
+
 ## Step 3 - spec-writer -> spec gate
 
 Dispatch `spec-writer` with the story and goal paths, the `01-researcher.md` and
 `00-inputs.md` paths and the context block. Every target-goal line must map to a
-part of the spec; send an unmapped line back to spec-writer once.
+part of the spec and to a task in its `## Build tasks`; send an unmapped line back
+to spec-writer once.
 
 Spec shape by `ARCHITECTURE`:
 - `bff`: route signatures (path, verb, request/response), which external API each
@@ -253,28 +275,55 @@ those tests pass without editing them. This commit lands before the baseline.
    feeds failures back to it, and the `Stop` hook does the same for you. After 3
    blocked stops the hook sets `state: gates-failed` and lets go: that is a Step 6
    cap-out.
-3. Dispatch builders **sequentially**: `backend-builder`, wait, then
-   `frontend-builder`, which builds against backend-builder's actual reported
-   output, not the spec's intent. For `ARCHITECTURE: single` dispatch one builder,
-   whichever fits (backend for a CLI, library or service in any language; frontend
-   for a pure UI app), and say which. For fix/refactor, dispatch only the builder
-   that owns the defect per the spec's `Defects fixed in scope`.
+3. **Disposable workers**, for features, fixes and refactors alike. Dispatch one
+   fresh builder per task in the spec's
+   `## Build tasks`, in order, one at a time: `backend-builder` or
+   `frontend-builder`, as the task says. They share one tree and each stop runs the
+   gates, so never run two at once. For `ARCHITECTURE: single` use one kind for
+   every task (backend for a CLI, library or service in any language; frontend for
+   a pure UI app), and say which.
+   - **Task brief.** Just before each dispatch, never all up front, write
+     `04-<n>-brief.md`: a small design for this one worker, at most 40 lines, built
+     from the spec, the research and what earlier workers reported. Point to code as
+     file:line, never paste it, and check that each path exists. Never copy fenced
+     ticket text in; give the `00-inputs.md` path instead.
+     ```
+     # Task <n> — <title> [backend | frontend]
+     Goal: <what must work after this task> — covers <target-goal lines or gaps>
+     Files: <to change or create> | Off limits: <files other tasks own>
+     Changes: <per file: what to add or change, with signatures from the spec>
+     Context: <precedent to follow, file:line; what earlier workers actually built>
+     Tests: <cases to write>
+     Watch out: <callers that could break, in-scope defects, edge cases>
+     ```
+     It adds no requirement or design choice the spec doesn't have. If the spec is too
+     unclear to write one, send that part back to spec-writer once.
+   - Set `tasks: 0/<total>` when a pass starts (on a later pass, a task is one
+     worker's share of the gaps). After each worker, save its report
+     and update `tasks:`, `step:` and `tree:` before dispatching the next.
+   - Never continue a finished worker with a message, on this pass or a later one:
+     new work always gets a new brief and a new Agent call. If a report says its brief
+     was wrong, correct the later briefs.
+   - A worker that dies or returns its task unfinished is replaced once by a fresh
+     one for the same task, told to check the tree for partial work. If that one
+     doesn't finish either, hand off. `state: gates-failed` is a cap-out, never a
+     reason to replace a worker.
 
-Every builder dispatch gets: the spec and goal paths, the context block, the
-`01-researcher.md` path, on fix/refactor the `tests_sha` test files, and on a later
+Every builder dispatch gets: its brief path, the spec and goal paths, the context
+block, the `01-researcher.md` path, the report paths of the earlier workers it builds on, on fix/refactor the `tests_sha` test files, and on a later
 round the validator's gap report path. For `bff`/`fullstack`, tell frontend-builder
-to call only the app's own route handlers backend-builder built, never an upstream
+to call only the app's own route handlers the backend workers reported, never an upstream
 API or the database directly. Pass the `00-inputs.md` path for `FIGMA_DATA`.
 If `PONYTAIL_AVAILABLE: yes`, tell builders to write the smallest correct diff and
 reuse what the pattern docs list; security, validation and tests stay non-negotiable.
 
-**One builder pass** = one round (backend and/or frontend) for one spec or one gap
-report. Increment `builder_passes` once per round. Cap: 3 rounds per run,
+**One builder pass** = one round for one spec or one gap report, however many workers
+it takes. Increment `builder_passes` once per round, never per worker. Cap: 3 rounds per run,
 counting Step 6 loops, a Step 7 `RECONSIDER` and the CI-fix round.
 
 ## Step 5 - test-verifier
 
-Dispatch with the story and goal paths, the builders' file lists, the context block
+Dispatch with the story and goal paths, every worker's report path, the context block
 and the `00-inputs.md` path (`XRAY_SCENARIOS`). It writes tests for every Must pass
 line, one per Xray scenario named with its key. Then run `G --run` yourself and
 keep `<run dir>/gates-latest.md`.
@@ -283,27 +332,27 @@ keep `<run dir>/gates-latest.md`.
 
 Dispatch with the story, goal and spec paths, `base_sha` (and `tests_sha` with its
 test files on fix/refactor), the gate report path, test-verifier's coverage table,
-the `00-inputs.md` path and the context block. **Do not give it the builders'
-summaries**: it judges the diff, not what the builders say they did. Only
+the `00-inputs.md` path and the context block. **Do not give it the task briefs
+or the builders' summaries**: it judges the diff, not what the builders say they did. Only
 `- <name>: FAIL` gate lines are critical gaps.
 
 - `PASS`: go to Step 7.
-- `NEEDS BUILDER LOOP`: one more builder pass with the gap report path (each gap to
-  the builder that owns it), then `G --run` and the validator again.
+- `NEEDS BUILDER LOOP`: one more builder pass with the gap report path (a fresh worker
+  per builder that owns gaps, backend first, told which gaps are its own), then `G --run` and the validator again.
 - `NEEDS HUMAN DECISION`: hand off.
 - **Same critical gap after two passes in a row**: dispatch `advisor` in `stuck`
   mode with every validator report and what each pass tried; save `advisor-stuck.md`.
   `RECONSIDER` means the next pass uses its different approach; `BLOCK` hands off.
 - **Cap-out** (3 passes still failing, or `state: gates-failed`): write `failure.md`
   (last validator report, gate report, what each pass tried, advisor verdicts),
-  commit work in progress (`wip: <slug> (failed gates)`), run `G --end failed`.
+  commit work in progress (`wip: <slug> (failed gates)`), do "Before `G --end`", run `G --end failed`.
   Never push a failed run.
 
 ## Step 7 - finish
 
 1. Dispatch `advisor` in `final` mode with `git diff <base_sha>`, the story, spec and
    the validator's last report; save `advisor-final.md`. `RECONSIDER`: send its
-   specific change to the owning builder as one more pass (within the cap), then
+   specific change to a fresh worker of the owning builder as one more pass (within the cap), then
    back to Step 5. `BLOCK`: hand off.
 2. Pre-finish checks, any failure hands off: `G --run` passes on the final tree, no
    `needs_human:` in `status.md`, the validator's last verdict is `PASS`.
@@ -313,28 +362,34 @@ summaries**: it judges the diff, not what the builders say they did. Only
 4. **Finish policy**: the `- Finish policy:` line in `CLAUDE.md`; missing or any
    other value means `draft-pr`.
    - `local`: no push.
-   - `draft-pr`: `git push -u origin ff/<slug>`, then `gh pr create --draft
+   - `draft-pr`: `git push -u origin ff/<slug>` (a hook blocks it unless the gates
+     passed on exactly what is committed; if so, fix that, never work around it), then `gh pr create --draft
      --fill-first` with a body from the run dir: story, target-goal scorecard, spec
      summary, gate report, advisor verdicts, and `debt.md` as "Known issues, not
      fixed here". Then `gh pr checks --watch --fail-fast`. If a check fails, fetch
      `gh run view <id> --log-failed` (id from `gh pr checks --json name,state,link`)
      and do **one** CI-fix builder pass (within the cap) only if the failure is in
-     files this run changed; push again. A second CI failure, or one outside this
+     files this run changed; then `G --run`, commit the `G --changed` list and push again. A second CI failure, or one outside this
      run's files, goes in the summary; it doesn't block `--end done`. A human
      merges. Never mark the PR ready or merge it.
    - `gh` missing or not logged in, or the push fails: keep the local commit and say
      the exact command to finish by hand.
-5. `G --end done` (it refuses while a gate fails or `needs_human:` is set; then hand off).
+5. Do "Before `G --end`", then `G --end done` (it refuses while a gate fails or `needs_human:` is set; then hand off).
 
-## After every run (done, failed or handed off)
+## Before `G --end` (done, failed or handed off)
 
+`G --changed` stops working once the run has ended, so do these first:
 - **LLD.** If `G --changed` printed anything, invoke the `lld` skill with the run
   dir path; it writes `architecture.local/<date>-<slug>.md` from the real diff.
 - **Debt.** Merge `<run dir>/debt.md` into `.workstyle/debt.md` (skip lines already there).
-- **Learnings.** For each of these, invoke `capture-learning`, stated as a general
-  rule, never a run diary: a validator gap that repeated across passes, a gate
-  failure caused by a wrong pattern doc, an advisor `RECONSIDER`/`BLOCK`, a human
-  correction at a `--gated` gate. Skip it if none happened.
+
+## After every run (done, failed or handed off)
+
+- **Learnings.** Invoke `task-observer` with the run dir path, once, after the
+  `--end` call, and wait for it. It adapts the learned rules to what went wrong or was wasted (repeated
+  validator gaps, wrong pattern docs, advisor `RECONSIDER`/`BLOCK`, human corrections
+  at a `--gated` gate) through `capture-learning`. Its result never changes the
+  run's outcome.
 
 ## Final summary
 
@@ -342,5 +397,5 @@ Run dir, LLD path, branch, PR link and CI result (if any), `state:`, the target
 goal with the validator's met/not-met mark per line, what each agent produced,
 the gate report, advisor verdicts, `debt.md`, every assumption auto mode made
 (auto-approved edge cases, `[ASSUMED]` lines moved out of scope, stale docs), the
-spec's `## Suggested improvement` if not "none", and, for a hand-off, what a human
+spec's `## Design pattern` decision and why, its `## Suggested improvement` if not "none", and, for a hand-off, what a human
 must decide. Merging is always a human's call.

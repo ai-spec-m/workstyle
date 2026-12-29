@@ -16,7 +16,8 @@ cat > "$T/bin/claude" <<'EOF'
 printf '%s\n' "$@" > "$FAKE_ARGS"
 d=.workstyle/runs/20990101-0000-x
 case "$FAKE_MODE" in
-  done) mkdir -p $d; printf 'state: running\nstate: done\n' > $d/status.md ;;
+  done) mkdir -p $d; printf 'builder_passes: 2\nstate: running\nstate: done\n' > $d/status.md; touch $d/04-1-brief.md $d/04-2-brief.md $d/04-3-brief.md
+    echo '{"type":"result","duration_ms":61000,"duration_api_ms":5,"num_turns":42,"total_cost_usd":3.25}' ;;
   handoff) mkdir -p $d; printf 'state: handed-off\n' > $d/status.md; echo "arch decision" > $d/failure.md ;;
   running) mkdir -p $d; printf 'state: running\n' > $d/status.md ;;
   crash) exit 7 ;;
@@ -35,6 +36,7 @@ mkdir -p "$T/r/.workstyle"
 printf '# comment\ntest: pytest -q\nlint: ruff check .\nmax_diff_lines: 5\n\naudit: pip-audit\n' > "$T/r/.workstyle/gates.conf"
 expect "no run dir created -> 4" 4 "$(run none)"
 expect "state: done -> 0" 0 "$(run done)"
+expect "cost log records the run" "$(printf '20990101-0000-x\tdone\t3.25\t61000\t42\t2\t3')" "$(tail -n 1 "$T/r/.workstyle/factory-runs/costs.tsv" | cut -f2-)"
 rm -rf "$T/r/.workstyle/runs"
 expect "handed off -> 3" 3 "$(run handoff)"
 grep -q "arch decision" "$T/err" && ok "failure.md is printed" || bad "failure.md is printed"
@@ -42,6 +44,7 @@ rm -rf "$T/r/.workstyle/runs"
 expect "stopped mid-run -> 5" 5 "$(run running)"
 rm -rf "$T/r/.workstyle/runs"
 expect "claude failed before a run -> its exit code" 7 "$(run crash)"
+expect "a run with no result event is logged as unknown" "$(printf 'none\tnot-started\t?\t?\t?\t?\t0')" "$(tail -n 1 "$T/r/.workstyle/factory-runs/costs.tsv" | cut -f2-)"
 
 run done >/dev/null
 grep -qxF 'Bash(pytest -q)' "$T/args" && grep -qxF 'Bash(pytest -q *)' "$T/args" && ok "gate command is allowlisted" || bad "gate command is allowlisted"

@@ -4,7 +4,7 @@
 #                  outside the repo, and record each already-failing gate's failure lines
 #                  (gates-baseline.md); an interrupted --baseline can be re-run
 #   --arm          turn the Stop/SubagentStop hook on for this session's run (before builders);
-#                  refuses on a gates-failed run
+#                  refuses on a gates-failed run, or while another live session holds the run
 #   --pause        turn the hook off while the run waits for the user; --arm turns it back on.
 #                  A gates-failed run stays gates-failed
 #   --run          run every gate, write gates-latest.md; exit 1 on any failure
@@ -74,6 +74,7 @@ if [ "$mode" = "--baseline" ]; then
   fi
   rm -rf "$fz"; mkdir -p "$fz/baseline"
   cp "$ws/gates.conf" "$fz/gates.conf"; echo "$base" > "$fz/base_sha"
+  git -C "$root" symbolic-ref -q --short HEAD > "$fz/branch"
   git -C "$root" ls-files --others --exclude-standard -- . ':(exclude).workstyle' > "$fz/untracked.txt"
 fi
 
@@ -97,21 +98,24 @@ finish() {
   exit 0
 }
 
+# The lock holds the owner's Claude session id and is refreshed by each of its gates.sh calls and
+# stops. A PID can't be used: this script's own exits at once. An hour of silence means a dead owner.
+sid="${CLAUDE_CODE_SESSION_ID:-}"
+[ "$mode" = "--hook" ] && sid=$(printf '%s' "$input" | sed -nE 's/.*"session_id"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p' | head -1)
+owner=$(cat "$fz/lock" 2>/dev/null)
+[ -n "$sid" ] && [ "$owner" = "$sid" ] && touch "$fz/lock"
+
 ending=""
 case "$mode" in
   --arm)
     [ -f "$fz/gates-failed" ] && { echo "workstyle gates: run $(basename "$run") is gates-failed; start a fresh run" >&2; exit 1; }
     # A run-level lock: two instances (two terminals/sessions) arming the same run_name
-    # would otherwise race gates.sh's shared state with no coordination. A lock held by a
-    # dead PID (crashed session) is stale and safe to steal.
-    if [ -f "$fz/lock" ]; then
-      lock_pid=$(cat "$fz/lock" 2>/dev/null)
-      if [ -n "$lock_pid" ] && kill -0 "$lock_pid" 2>/dev/null; then
-        echo "workstyle gates: run $(basename "$run") is already armed by another session (pid $lock_pid). Use a different run_name, or wait for that session to --pause/--end." >&2
-        exit 1
-      fi
+    # would otherwise race gates.sh's shared state with no coordination.
+    if [ -n "$sid" ] && [ -n "$owner" ] && [ "$owner" != "$sid" ] && [ -n "$(find "$fz/lock" -mmin -60 2>/dev/null)" ]; then
+      echo "workstyle gates: run $(basename "$run") is in use by another session ($owner), active in the last hour. Wait for it to --pause/--end; if it crashed, it frees itself after an hour." >&2
+      exit 1
     fi
-    echo $$ > "$fz/lock"
+    printf '%s\n' "$sid" > "$fz/lock"
     echo 0 > "$fz/blocks"; : > "$fz/armed"; put state running; exit 0 ;;
   --pause) rm -f "$fz/armed" "$fz/lock"; [ -f "$fz/gates-failed" ] || put state paused; exit 0 ;;
   --end)
@@ -149,6 +153,17 @@ skip=':(exclude).workstyle'
 untracked() { git ls-files -z --others --exclude-standard -- . "$skip" | tr '\0' '\n' | grep -vxF -f "$fz/untracked.txt" | tr '\n' '\0'; }
 changed_names() { git diff --name-only --no-renames "$base" -- . "$skip" 2>/dev/null; untracked | tr '\0' '\n'; }
 [ "$mode" = "--changed" ] && { changed_names | sort -u; exit 0; }
+# The git tree a commit of exactly the --changed files would have. git-add-guard.sh lets the run
+# branch be pushed only while its tree equals the one recorded at the last passing run.
+run_tree() {
+  local idx; idx=$(mktemp) && rm -f "$idx" || return 1
+  GIT_INDEX_FILE=$idx git read-tree HEAD \
+    && { git diff -z --name-only --no-renames "$base" -- . "$skip"; untracked; } 2>/dev/null \
+      | GIT_INDEX_FILE=$idx git update-index -z --add --remove --stdin 2>/dev/null \
+    && GIT_INDEX_FILE=$idx git write-tree
+  rm -f "$idx"
+}
+rm -f "$fz/passed_tree"
 lockfile_re='(^|/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|poetry\.lock|Pipfile\.lock|uv\.lock|requirements[^/]*\.txt|go\.sum|Cargo\.lock|Gemfile\.lock|composer\.lock)$'
 
 failed=""; tails=""; max_diff=""
@@ -256,7 +271,7 @@ fi
 mv "$report.tmp" "$report"
 sha=$(git rev-parse --short HEAD)
 if [ -z "$failed" ]; then
-  put gates "pass @ $sha"; echo 0 > "$fz/blocks"
+  put gates "pass @ $sha"; echo 0 > "$fz/blocks"; run_tree > "$fz/passed_tree"
   if [ "$ending" = done ]; then
     # Checked after the run, which may have just set needs_human (diff size).
     nh=$(sed -n 's/^needs_human: *//p' "$status" | head -1)

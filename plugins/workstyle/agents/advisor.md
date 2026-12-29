@@ -23,6 +23,9 @@ a reasonable bet, not a perfect one? Check:
 - An `## Architecture decision` other than "none": is the need real (would the
   existing shape do), is the choice the simplest that meets the stated scale, is the
   reversibility honest? A one-way choice resting on an `[ASSUMED]` scale is `BLOCK`.
+- `## Design pattern`: an `apply` with no file:line signal, reaching beyond the code
+  this change touches, or beaten by plain code: `RECONSIDER`, dropping the pattern. A
+  `none` that ignores a concrete researcher signal: `RECONSIDER`, naming it.
 - The spec copies a precedent the researcher rated `don't copy`: `RECONSIDER`.
 - A target-goal line the spec doesn't satisfy: `RECONSIDER`, naming the line.
 

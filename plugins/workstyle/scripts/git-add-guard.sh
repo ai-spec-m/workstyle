@@ -19,6 +19,9 @@
 # substring per line, '#' comments allowed) if present; ships with just `.env`
 # as a safe universal default when absent.
 #
+# While a feature-factory run is active, pushing its branch is blocked unless the committed tree is
+# the one gates.sh last passed on.
+#
 # Also blocks destructive/irreversible commands an unattended run must never run:
 #   - git: push with --force/-f/--mirror/--delete/--all or a `+ref`, push to the default
 #     branch (origin/HEAD, main, master), reset --hard, clean -f, branch -D
@@ -243,7 +246,18 @@ while [ $i -lt $n ]; do
       for r in "${push_pos[@]:1}"; do
         dst="${r##*:}"; [ "$dst" = HEAD ] && dst=$(git -C "$root" rev-parse --abbrev-ref HEAD 2>/dev/null)
         is_protected_branch "$dst" && block "\`git push ... $r\` targets the default branch \`$dst\`. Push to a feature branch; a human merges."
-      done ;;
+      done
+      fz="${CLAUDE_PLUGIN_DATA:-}/runs/$(printf %s "$root" | git hash-object --stdin)"
+      run_branch=$(cat "$fz/branch" 2>/dev/null)
+      if [ -f "$fz/run" ] && [ -n "$run_branch" ]; then
+        cur=$(git -C "$root" symbolic-ref -q --short HEAD)
+        case " $cur ${push_pos[*]} " in
+          *"$run_branch"*)
+            tree=$(git -C "$root" rev-parse -q --verify "refs/heads/$run_branch^{tree}")
+            [ -n "$tree" ] && [ "$tree" = "$(cat "$fz/passed_tree" 2>/dev/null)" ] \
+              || block "the gates haven't passed on what \`$run_branch\` has committed. Commit every file \`gates.sh --changed\` lists, run \`gates.sh --run\`, and push only if it passes." ;;
+        esac
+      fi ;;
     reset) for a in "${args[@]}"; do [ "$a" = --hard ] && block "\`git reset --hard\` discards work. Use \`git stash\` or a new commit instead."; done ;;
     clean) for a in "${args[@]}"; do is_force_flag "$a" && block "\`git clean $a\` deletes untracked files permanently."; done ;;
     branch) for a in "${args[@]}"; do case "$a" in -D|--delete=force) block "\`git branch -D\` deletes an unmerged branch." ;; esac; done ;;

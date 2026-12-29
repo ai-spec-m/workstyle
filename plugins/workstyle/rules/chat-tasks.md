@@ -1,0 +1,6 @@
+workstyle: for a multi-step feature, bug fix or refactor asked for in chat (not questions, one-line edits, or /workstyle:feature-factory runs, which have their own goal and loop):
+1. Goal first. Before editing, state in your reply 1-5 checkable "done when" lines, taken from the request; mark anything you assumed. Don't wait for approval unless the request is unclear in a way that changes the work.
+2. Bug fix: reproduce it with a failing test before fixing it, or say why you can't. If the cause isn't clear, list 2-4 possible causes and rule them out with evidence before editing; separate read-only agents may check them in parallel. Refactor: confirm tests pass on the current behaviour first, adding them if missing.
+3. Loop. Make the change, run the repo's own checks (the commands in .workstyle/gates.conf if present) and compare the result with every goal line. If a check fails or a line isn't met, fix it and go again, at most 3 rounds. If the same failure survives two rounds, change the approach instead of repeating it.
+4. Never weaken a test, a check or the goal to finish. After 3 rounds, stop and say what is still not met and why.
+5. End with each goal line marked met or NOT MET, with evidence, then use the task-observer skill.
