@@ -24,7 +24,7 @@ plugins/workstyle/
   agents/frontend-builder.md          <- one client-side task per worker, built against what backend actually built
   agents/test-verifier.md             <- tests per acceptance criterion / Xray scenario
   agents/implementation-validator.md  <- judges the diff against the goal (not the builders' claims)
-  agents/advisor.md                   <- read-only second opinion: spec, stuck loop, final diff
+  agents/advisor.md                   <- read-only second opinion: spec, validator findings, stuck loop, final diff
   rules/chat-tasks.md                 <- SessionStart: goal + loop rule for tasks asked for in chat
   hooks/hooks.json                    <- guards (PreToolUse) + gates (Stop/SubagentStop)
   scripts/gates.sh                    <- deterministic gates: gates.conf commands, secret scan, diff size
@@ -90,6 +90,10 @@ advisor on a stuck loop) → advisor final check → commit → finish policy �
   goes to a fresh builder with a one-page brief (goal, files, changes, tests). It must
   pass the gates, writes its report to the run dir and is never reused. Fix rounds get fresh workers too. More tasks mean
   more dispatches and gate runs, so raise the headless budget for large specs.
+- **Model by difficulty.** Easy tasks go to a cheaper model and hard ones to a stronger
+  one; a task that fails moves up a level. Reviewers never use a cheaper model.
+- **Agents check each other.** The validator judges the code without seeing the builders'
+  claims, and the advisor tries to disprove its critical findings before a fix round.
 - **Gates are hooks, not prompts.** Once armed (always before the first builder), a
   builder can't finish while any `gates.conf` command fails, a secret appears in the
   diff, or the dependency audit fails. The hook trusts a copy of the config frozen

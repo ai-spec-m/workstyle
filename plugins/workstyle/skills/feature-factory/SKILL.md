@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 You (the main session) run this pipeline for **one** ticket or request: you dispatch
 each agent in order, write the run state, and own every `gates.sh` call and the
-finish. The `advisor` agent is a read-only second opinion at three decision
+finish. The `advisor` agent is a read-only second opinion at four decision
 points; it never dispatches anything. Builders can't finish while a gate fails:
 a hook enforces that, not the model.
 
@@ -298,6 +298,13 @@ those tests pass without editing them. This commit lands before the baseline.
      ```
      It adds no requirement or design choice the spec doesn't have. If the spec is too
      unclear to write one, send that part back to spec-writer once.
+   - **Model by difficulty**, from the task's rating, set with the Agent call's `model`:
+     `easy` uses `sonnet` (no override if you run on Sonnet or Haiku); `normal` uses no
+     override; `hard` uses `opus` if you run on Sonnet or Haiku, else no override. The
+     gateway caution for the advisor's `opus` alias (Step 0) applies here too. Go up one
+     level, never down, when a worker is replaced or a gap comes back after a fix.
+     Fix rounds start at `normal`. Never switch the validator or advisor to a cheaper
+     model. Record `<n>: <difficulty>, <model>` in `status.md` under `workers:`.
    - Set `tasks: 0/<total>` when a pass starts (on a later pass, a task is one
      worker's share of the gaps). After each worker, save its report
      and update `tasks:`, `step:` and `tree:` before dispatching the next.
@@ -337,7 +344,12 @@ or the builders' summaries**: it judges the diff, not what the builders say they
 `- <name>: FAIL` gate lines are critical gaps.
 
 - `PASS`: go to Step 7.
-- `NEEDS BUILDER LOOP`: one more builder pass with the gap report path (a fresh worker
+- `NEEDS BUILDER LOOP`: first **cross-check** the Critical findings. Dispatch `advisor`
+  in `verify` mode with the validator report, the goal and spec paths and `base_sha`;
+  save `advisor-verify-<pass>.md`. Skip it when every finding is a failed gate. If it
+  refutes any, dispatch the validator once more with that file: the validator's new
+  verdict stands, and you never drop a finding yourself. If it still says
+  `NEEDS BUILDER LOOP`, one more builder pass with the gap report path (a fresh worker
   per builder that owns gaps, backend first, told which gaps are its own), then `G --run` and the validator again.
 - `NEEDS HUMAN DECISION`: hand off.
 - **Same critical gap after two passes in a row**: dispatch `advisor` in `stuck`
@@ -395,7 +407,7 @@ or the builders' summaries**: it judges the diff, not what the builders say they
 
 Run dir, LLD path, branch, PR link and CI result (if any), `state:`, the target
 goal with the validator's met/not-met mark per line, what each agent produced,
-the gate report, advisor verdicts, `debt.md`, every assumption auto mode made
+the gate report, advisor verdicts, each worker's difficulty and model, any finding the cross-check refuted, `debt.md`, every assumption auto mode made
 (auto-approved edge cases, `[ASSUMED]` lines moved out of scope, stale docs), the
 spec's `## Design pattern` decision and why, its `## Suggested improvement` if not "none", and, for a hand-off, what a human
 must decide. Merging is always a human's call.

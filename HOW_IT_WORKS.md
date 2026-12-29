@@ -24,7 +24,7 @@ flowchart TD
     H1 --> H2[Splits the plan into small build tasks]
     H2 --> I{Default: advisor check approves<br/>--gated: you approve}
     I -- changes --> H
-    I -- yes, feature --> J[Writes a short brief for the next task,<br/>a fresh worker builds it, reports, is thrown away]
+    I -- yes, feature --> J[Writes a short brief for the next task,<br/>picks a model by difficulty,<br/>a fresh worker builds it, reports, is thrown away]
     I -- yes, fix or refactor --> T[Writes tests first:<br/>reproduce the bug or pin behaviour]
     T -- tests do their job --> J
     T -- otherwise --> X
@@ -35,7 +35,9 @@ flowchart TD
     J1 -- yes, last task --> K[Writes tests]
     K --> L[Runs all checks again<br/>types, lint, tests, build, no secrets]
     L --> M{Final review: failed checks<br/>or gaps against the goal?}
-    M -- yes, fresh workers fix them,<br/>up to 3 rounds --> J
+    M -- yes --> V{Second agent agrees<br/>the gaps are real?}
+    V -- yes, fresh workers fix them,<br/>up to 3 rounds --> J
+    V -- no, reviewer looks again --> M
     M -- no --> N[Commit + draft PR<br/>a human merges]
     N --> O[Writes the design doc LLD<br/>into architecture.local/]
 

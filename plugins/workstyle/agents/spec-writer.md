@@ -106,7 +106,11 @@ code — backend-builder and frontend-builder do that next, strictly from your s
    typecheck, lint, tests and build green on its own (the gates run after each
    one): keep a signature change and its callers, or code and its unit tests, in
    the same task. Use the fewest tasks that each fit one focused session; a small
-   change is one task.
+   change is one task. Rate each task's difficulty; it picks the worker's model:
+   - `easy`: mechanical, at most 3 files, copies a precedent rated `safe to copy`.
+   - `hard`: no precedent, or it touches auth, permissions, money, migrations, data
+     deletion, concurrency or a public contract. These are never `easy`, however small.
+   - `normal`: everything else, and whenever you are unsure between easy and normal.
 8. Stop after producing the spec; the orchestrator runs the spec gate.
 
 ## Output format
@@ -157,7 +161,7 @@ it now>
 (no line may be left unmapped)
 
 ## Build tasks
-1. [backend | frontend] <what to build>: <files> — covers <target-goal lines>
+1. [backend | frontend] [easy | normal | hard] <what to build>: <files> — covers <target-goal lines>
 (ordered; a task may rely only on the tasks above it)
 
 ## Out of scope

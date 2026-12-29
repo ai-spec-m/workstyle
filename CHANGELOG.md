@@ -15,6 +15,12 @@ What changed in each `workstyle` version, and why.
 - **Parallel hypothesis search** for bugs whose cause isn't proven: 2-4 read-only agents
   each try to disprove one cause before the spec is written. *Why:* fixing the first
   plausible cause wastes build rounds when it is the wrong one.
+- **Model by difficulty.** The spec rates each task easy, normal or hard, and the worker's
+  model follows. Failures move up a level. *Why:* simple edits don't need the most
+  expensive model, and risky ones shouldn't get the cheapest.
+- **Cross-check of review findings.** The advisor tries to disprove the validator's
+  critical findings before a fix round; the validator keeps the final say. *Why:* one
+  false alarm costs a whole build round.
 - **Design pattern decision.** The spec records apply, not now or none, with evidence,
   and the advisor checks it. *Why:* better designs were noted but never decided on.
 - **`task-observer` skill.** After a multi-step task, a background agent looks back and
